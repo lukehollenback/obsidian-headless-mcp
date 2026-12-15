@@ -136,6 +136,17 @@ jobs:
             docker logs "$name" 2>&1
           }
           mkdir empty-vault
+          # A mode-000 (Synology ACL-style) vault is refused when writes are on
+          mkdir acl-config acl-vault && chmod 000 acl-vault
+          docker run -d --name aclvault --read-only --tmpfs /tmp \
+            --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges:true \
+            -v "$PWD/acl-config:/config" -v "$PWD/acl-vault:/vault" \
+            -e EXTERNAL_URL=http://127.0.0.1:3456 -e PASSWORD=x -e VAULT_READ_ONLY=false \
+            obsidian-headless-mcp:test
+          sleep 5
+          docker logs aclvault 2>&1 | grep -F "which on Synology means ACL-managed"
+          test "$(docker inspect -f '{{.State.Running}}' aclvault)" = false
           mkdir zero-config
           run zero "$PWD/zero-config" -e PUID=0 | grep -F "refusing to run as root"
           test "$(docker inspect -f '{{.State.Running}}' zero)" = false

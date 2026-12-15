@@ -90,6 +90,20 @@ The clean fix is a non-admin user plus a group that has its own **Read & Write**
 
 Also check that tab for `Everyone` with Read. It's often inherited from the share, and it lets every NAS account read `.env`. Remove it from the share or the project folder.
 
+#### On Synology: give the vault plain Linux permissions
+
+On a Synology share, a file whose access comes from ACLs reports its permission bits as `000`. obsidian-remote-mcp copies a note's permission bits onto the new file when it saves an edit, so on an ACL-managed vault every note Claude edits ends up at `000`, with its ACL gone. Nobody can read it afterward, not even Obsidian Sync. (Running as root hides this, because root can read anything.)
+
+So keep `config/` on the share's ACLs, but switch `vault/` to plain Linux permissions owned by the container's user. Over SSH, in the project folder, with the container stopped:
+
+```bash
+sudo chown -R 1029:65536 vault                 # your PUID:PGID
+sudo find vault -type d -exec chmod 770 {} +
+sudo find vault -type f -exec chmod 660 {} +
+```
+
+Edited notes then keep `660`. The vault becomes reachable only by that user and group (and by admins with `sudo`), which is fine: your devices get it through Obsidian Sync. With `VAULT_READ_ONLY=false`, the container refuses to start on a vault folder whose permission bits are `000`, and says how to fix it.
+
 ### 2. Cloudflare Tunnel
 
 In the Cloudflare dashboard, go to **Networking → Tunnels → Create tunnel → Docker**. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
@@ -192,7 +206,7 @@ v0.2.0 replaces obsidian-remote-mcp's own sign-in with mcp-auth-proxy and stops 
    - Rename `MCP_BASE_URL` to `EXTERNAL_URL`.
    - Replace `APPROVAL_PASSWORD` with `PASSWORD_HASH` (see [Sign-in password](#sign-in-password)).
    - Remove `MCP_CLIENT_ID`, `VAULT_DISPLAY_NAME`, `MCP_STATIC_BEARER_TOKEN`, `OB_VERSION` and `MCP_REF`.
-   - On Synology, add `PUID` and `PGID`.
+   - On Synology, add `PUID` and `PGID`, and switch the vault to [plain Linux permissions](#on-synology-give-the-vault-plain-linux-permissions). The same commands also fix notes that earlier edits left unreadable.
 
    v0.2.0 still reads `MCP_BASE_URL` and `APPROVAL_PASSWORD` if you leave them, and logs a warning.
 2. **Update `docker-compose.yml`** from this repo, for the new image version and the hardening settings.
@@ -252,6 +266,7 @@ That publishes the image for amd64 and arm64. Change the version in `docker-comp
 - **The sign-in page has no lockout.** Use a long random [sign-in password](#sign-in-password). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
 - **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
 - **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it.
+- **On Synology, the vault must use plain Linux permissions** before you allow edits. See [above](#on-synology-give-the-vault-plain-linux-permissions).
 - **Your Obsidian login lives in `config/`.** Anyone who can read that folder can use your Sync account. Keep `config/` and `.env` readable only by the container's user and admins.
 - **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so note contents pass through Cloudflare's network in the clear on the way to the container.
 - **Remaining download.** better-sqlite3 fetches its prebuilt native module from its GitHub releases on first start, without a pinned checksum. Everything else is checked against a pinned hash or commit.
@@ -268,6 +283,8 @@ That publishes the image for amd64 and arm64. Change the version in `docker-comp
 ## Troubleshooting
 
 **`can't write to /config` or `/vault`.** The user the container runs as can't write there. On Synology, see [pick the user the container runs as](#on-synology-pick-the-user-the-container-runs-as).
+
+**Notes that can't be read (`EACCES: permission denied`), while others can.** On Synology, these are notes edited while the vault was on ACLs. See [give the vault plain Linux permissions](#on-synology-give-the-vault-plain-linux-permissions); the same commands fix them.
 
 **`The "abc…" variable is not set` warnings from Compose.** Something in `.env` contains a `$` and isn't in single quotes, usually `PASSWORD_HASH`. Quote it as shown in [Sign-in password](#sign-in-password).
 
