@@ -37,6 +37,26 @@ if [ "$RUN_UID" = "0" ]; then
   exit 1
 fi
 
+# A vault whose folder has no permission bits at all is almost certainly a Synology share
+# managed by ACLs (Synology reports mode 000 there). obsidian-remote-mcp copies a note's mode
+# onto the new file when it saves an edit, so every edited note would end up at 000 with its
+# ACL stripped: unreadable to everyone but root. Refuse writes on such a vault.
+if [ "$(stat -c %a "$VAULT_DIR")" = "0" ]; then
+  if [ "${VAULT_READ_ONLY:-true}" = "false" ]; then
+    cat >&2 <<EOF
+ERROR: $VAULT_DIR has no permission bits (mode 000), which on Synology means ACL-managed.
+obsidian-remote-mcp would make every note it edits unreadable there. Switch the vault folder
+to plain Linux permissions first (see "Vault permissions on Synology" in the README):
+  sudo chown -R ${PUID:-1029}:${PGID:-65536} vault
+  sudo find vault -type d -exec chmod 770 {} +
+  sudo find vault -type f -exec chmod 660 {} +
+Or set VAULT_READ_ONLY=true.
+EOF
+    exit 1
+  fi
+  log "WARNING: $VAULT_DIR is ACL-managed (mode 000). Fine while read-only; see the README before enabling writes."
+fi
+
 # Hand over anything not yet owned by the run-as user. Covers upgrades from v0.1.x, which
 # ran as root, and files created as root (for example `ob login` run in a root shell).
 for dir in "$CONFIG_DIR" "$VAULT_DIR"; do
