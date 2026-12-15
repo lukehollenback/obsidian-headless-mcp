@@ -128,7 +128,7 @@ log "starting obsidian-remote-mcp on 127.0.0.1:$BACKEND_PORT (read-only: ${VAULT
   cd "$MCP_DIR" || exit 1
   exec env -u PASSWORD -u PASSWORD_HASH -u CLOUDFLARE_TUNNEL_TOKEN -u APPROVAL_PASSWORD \
     HOST=127.0.0.1 PORT="$BACKEND_PORT" \
-    MCP_BASE_URL="$EXTERNAL_URL" \
+    MCP_BASE_URL="http://127.0.0.1:$BACKEND_PORT" \
     MCP_CLIENT_ID="internal-$(rand)" \
     APPROVAL_PASSWORD="$(rand)" \
     MCP_STATIC_BEARER_TOKEN="$INTERNAL_KEY" \
