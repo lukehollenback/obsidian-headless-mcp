@@ -63,6 +63,8 @@ install_mcp() {
   log "obsidian-remote-mcp installed"
 }
 
+export NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false
+
 mkdir -p "$HOME" "$APP_DIR" "$DATA_PATH" "$(dirname "$TOKEN_STORE_PATH")" "$LOG_DIR"
 
 if ! install_headless; then
@@ -124,14 +126,14 @@ if [ "${VAULT_READ_ONLY:-true}" = "false" ]; then scopes="vault:write"; else sco
 log "starting obsidian-remote-mcp on 127.0.0.1:$BACKEND_PORT (read-only: ${VAULT_READ_ONLY:-true})"
 (
   cd "$MCP_DIR" || exit 1
-  env -u PASSWORD -u PASSWORD_HASH -u CLOUDFLARE_TUNNEL_TOKEN -u APPROVAL_PASSWORD \
+  exec env -u PASSWORD -u PASSWORD_HASH -u CLOUDFLARE_TUNNEL_TOKEN -u APPROVAL_PASSWORD \
     HOST=127.0.0.1 PORT="$BACKEND_PORT" \
     MCP_BASE_URL="$EXTERNAL_URL" \
     MCP_CLIENT_ID="internal-$(rand)" \
     APPROVAL_PASSWORD="$(rand)" \
     MCP_STATIC_BEARER_TOKEN="$INTERNAL_KEY" \
     MCP_STATIC_BEARER_SCOPES="$scopes" \
-    exec bun run src/server.ts
+    bun run src/server.ts
 ) &
 pids+=($!)
 

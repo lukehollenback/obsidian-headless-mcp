@@ -112,7 +112,7 @@ jobs:
         run: |
           set -eux
           docker restart smoke
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             curl -fsS "http://$HOSTNAME_UNDER_TEST:3456/.well-known/oauth-authorization-server" >/dev/null 2>&1 && break
             sleep 1
           done
