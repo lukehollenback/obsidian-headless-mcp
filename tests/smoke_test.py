@@ -278,8 +278,10 @@ except Exception as e:  # noqa: BLE001
     check(False, f"tools/list parses ({e})")
 print("      tools: " + ", ".join(sorted(names)))
 check("vault_read" in names and "vault_search_title" in names, "obsidian-remote-mcp tools come through the gate")
-check(not any(n in names for n in ("vault_create", "vault_edit", "vault_update", "vault_trash", "vault_move")),
-      "no write tools in read-only mode")
+# vault_move stays listed in read-only mode on purpose (it can plan a move), but must refuse
+# to write; that's checked below.
+check(not any(n in names for n in ("vault_create", "vault_edit", "vault_update", "vault_trash")),
+      "no write-only tools in read-only mode")
 
 status, _, body = request("POST", "/mcp", {
     "jsonrpc": "2.0", "id": 3, "method": "tools/call",
@@ -291,6 +293,26 @@ try:
     check(NOTE_MARKER in json.dumps(result), "vault_read returns the note from the vault")
 except Exception as e:  # noqa: BLE001
     check(False, f"vault_read call parses ({e})")
+
+status, _, body = request("POST", "/mcp", {
+    "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+    "params": {"name": "vault_move", "arguments": {
+        "source": NOTE_PATH, "destination": "Smoke/Moved.md", "dry_run": False}},
+}, auth)
+try:
+    result = mcp_payload(body)
+    refused = "error" in result or result.get("result", {}).get("isError")
+    check(bool(refused), "a real vault_move is refused in read-only mode")
+except Exception as e:  # noqa: BLE001
+    check(False, f"vault_move call parses ({e})")
+status, _, body = request("POST", "/mcp", {
+    "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+    "params": {"name": "vault_read", "arguments": {"path": NOTE_PATH}},
+}, auth)
+try:
+    check(NOTE_MARKER in json.dumps(mcp_payload(body).get("result", {})), "the note is still in place")
+except Exception as e:  # noqa: BLE001
+    check(False, f"vault_read after move parses ({e})")
 
 # --- Refresh token rotation --------------------------------------------------------
 status, _, body = request("POST", "/.idp/token", {
