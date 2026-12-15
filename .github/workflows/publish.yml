@@ -85,8 +85,8 @@ jobs:
           set -eux
           docker top smoke -eo user,pid,comm
           # Nothing runs as root, except tini (PID 1), which only forwards signals
-          test -z "$(docker top smoke -eo user,comm | awk 'NR > 1 && $1 == "root" && $2 != "tini"')"
-          test -n "$(docker top smoke -eo user,comm | awk -v u="$APP_UID" 'NR > 1 && $1 == u && $2 == "mcp-auth-proxy"')"
+          test -z "$(docker top smoke -eo user,pid,comm | awk 'NR > 1 && $1 == "root" && $3 != "tini"')"
+          test -n "$(docker top smoke -eo user,pid,comm | awk -v u="$APP_UID" 'NR > 1 && $1 == u && $3 == "mcp-auth-proxy"')"
           docker logs smoke 2>&1 | grep -F "running as uid $APP_UID, gid $APP_GID (PUID/PGID)"
           # Root-owned folders from an older install were handed over
           docker logs smoke 2>&1 | grep -F "giving /config to uid $APP_UID"
