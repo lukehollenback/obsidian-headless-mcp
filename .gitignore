@@ -2,3 +2,5 @@
 vault/
 config/
 .DS_Store
+__pycache__/
+obsidian-headless/node_modules/

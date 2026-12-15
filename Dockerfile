@@ -1,50 +1,90 @@
 # obsidian-headless-mcp
 #
-# Runs Obsidian Headless (Obsidian Sync without the desktop app) and obsidian-remote-mcp
-# (a remote MCP server for the vault) in one container.
+# Runs, in one container:
+#   - Obsidian Headless: Obsidian Sync without the desktop app
+#   - obsidian-remote-mcp: a remote MCP server for the vault, bound to localhost only
+#   - mcp-auth-proxy: the OAuth sign-in gate in front of it, the only thing exposed
 #
-# This image does NOT contain either tool. Obsidian Headless is proprietary and
-# obsidian-remote-mcp has no license, so neither can be redistributed. Instead, the
-# container downloads the pinned versions below from their official sources on first
-# start and caches them in /config. Bump the versions to upgrade.
+# What's bundled and what isn't:
+#   - mcp-auth-proxy (MIT) is built from source and bundled.
+#   - Obsidian Headless is proprietary and obsidian-remote-mcp has no license, so neither
+#     can be redistributed. The container installs them on first start, into /config/app,
+#     from pinned sources: Obsidian Headless and its whole dependency tree from the
+#     lockfile in obsidian-headless/ (every package checked against its integrity hash),
+#     and obsidian-remote-mcp from a pinned commit with its own frozen lockfile.
+#
+# Supply chain: base images are pinned by digest, and each source is pinned to an exact
+# version or commit. To upgrade, run scripts/upgrade.sh (see the README).
 
-FROM oven/bun:1 AS bun
+ARG PROXY_VERSION=v2.11.1
+ARG PROXY_COMMIT=6d6eea83493f251f946d3d6ef86c63a676d90244
 
-FROM node:22-bookworm-slim
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS proxy
+
+ARG PROXY_VERSION
+ARG PROXY_COMMIT
+ARG TARGETOS
+ARG TARGETARCH
+
+ENV CGO_ENABLED=0 \
+    GOTOOLCHAIN=local \
+    GOFLAGS=-mod=readonly
+
+WORKDIR /src
+RUN set -eu; \
+    git clone -q --depth 1 --branch "$PROXY_VERSION" https://github.com/sigbit/mcp-auth-proxy.git .; \
+    actual="$(git rev-parse HEAD)"; \
+    if [ "$actual" != "$PROXY_COMMIT" ]; then \
+      echo "ERROR: mcp-auth-proxy tag $PROXY_VERSION is at $actual, expected $PROXY_COMMIT" >&2; exit 1; \
+    fi; \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags="-s -w" \
+      -o /out/mcp-auth-proxy .; \
+    mkdir -p /out/licenses/mcp-auth-proxy && cp LICENSE /out/licenses/mcp-auth-proxy/
+
+FROM oven/bun:1.3.11 AS bun
+
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+
+ARG PROXY_VERSION
 
 LABEL org.opencontainers.image.title="obsidian-headless-mcp" \
-      org.opencontainers.image.description="Obsidian Headless sync + obsidian-remote-mcp in one container, for Claude/ChatGPT custom connectors" \
+      org.opencontainers.image.description="Obsidian Headless sync + obsidian-remote-mcp behind an OAuth sign-in gate, for Claude custom connectors" \
       org.opencontainers.image.source="https://github.com/lukehollenback/obsidian-headless-mcp" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      io.github.lukehollenback.mcp-auth-proxy.version="$PROXY_VERSION"
 
+# git: fetches obsidian-remote-mcp by commit. tini: PID 1. setpriv (util-linux, in the
+# base image) drops from root to the run-as user.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates tini \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=proxy /out/mcp-auth-proxy /usr/local/bin/mcp-auth-proxy
+COPY --from=proxy /out/licenses/ /usr/share/licenses/
+COPY obsidian-headless/package.json obsidian-headless/package-lock.json /opt/obsidian-headless/
+COPY --chmod=755 entrypoint.sh run.sh ob /usr/local/bin/
 
-# Versions installed on first start (override with environment variables)
-ENV OB_VERSION=0.0.14 \
-    MCP_REPO=https://github.com/nweii/obsidian-remote-mcp.git \
-    MCP_REF=474346f054982c0ce80f3b158336666351656586
+# What gets installed on first start (bump with scripts/upgrade.sh)
+ENV MCP_REPO=https://github.com/nweii/obsidian-remote-mcp.git \
+    MCP_REF=08a45c514763f42e12934549a312598c81288c89
 
-# Runtime defaults
+# Runtime defaults. Everything here can be overridden in .env.
 ENV HOME=/config/headless \
     VAULT_PATH=/vault \
     PORT=3456 \
-    TOKEN_STORE_PATH=/config/mcp/tokens.json \
+    BACKEND_PORT=3457 \
+    DATA_PATH=/config/auth \
     LOG_DIR=/config/mcp/logs \
-    VAULT_READ_ONLY=true \
-    PATH=/config/app/obsidian-headless/node_modules/.bin:$PATH
-
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+    TOKEN_STORE_PATH=/config/mcp/tokens.json \
+    VAULT_READ_ONLY=true
 
 VOLUME ["/vault", "/config"]
 EXPOSE 3456
 
-# Healthy once the MCP server answers OAuth discovery. The long start period covers
-# the first-start download.
+# Healthy once the sign-in gate answers OAuth discovery. The long start period covers the
+# first-start install. If any of the three processes exits, the container exits and Docker
+# restarts it.
 HEALTHCHECK --interval=60s --timeout=10s --start-period=300s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3456)+'/.well-known/oauth-authorization-server').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 

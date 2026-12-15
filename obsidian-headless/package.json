@@ -1,0 +1,8 @@
+{
+  "name": "obsidian-headless-install",
+  "private": true,
+  "description": "Pins Obsidian Headless and its full dependency tree. The container installs from this lockfile on first start; the package itself is never bundled in the image.",
+  "dependencies": {
+    "obsidian-headless": "0.0.14"
+  }
+}

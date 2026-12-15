@@ -2,7 +2,9 @@ name: Publish image
 
 # main  -> ghcr.io/<owner>/obsidian-headless-mcp:edge (+ sha tag)
 # v1.2.3 tag -> :1.2.3, :1.2, :latest
-# pull requests -> build only, nothing pushed
+# pull requests -> build and test only, nothing pushed
+#
+# Actions are pinned to commit SHAs (version in the comment). Dependabot keeps them current.
 on:
   push:
     branches: [main]
@@ -12,21 +14,153 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
+    env:
+      HOSTNAME_UNDER_TEST: obsidian.test
+      APP_UID: 2000
+      APP_GID: 2000
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/setup-buildx-action@v4
+      - name: Build image (amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: obsidian-headless-mcp:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start container with the compose file's hardening
+        run: |
+          # A real-looking hostname, so requests carry a Host header that isn't localhost
+          echo "127.0.0.1 $HOSTNAME_UNDER_TEST" | sudo tee -a /etc/hosts
+
+          # Folders as a v0.1.x install left them: owned by root
+          sudo mkdir -p config vault/Smoke
+          echo "smoke-test-marker $(date +%s)" | sudo tee vault/Smoke/Hello.md >/dev/null
+          sudo touch config/left-by-root
+
+          PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$PASSWORD"
+          echo "SMOKE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+
+          docker run -d --name smoke -p 127.0.0.1:3456:3456 \
+            --read-only --tmpfs /tmp \
+            --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges:true --pids-limit 300 --memory 1g \
+            -v "$PWD/vault:/vault" -v "$PWD/config:/config" \
+            -e EXTERNAL_URL="http://$HOSTNAME_UNDER_TEST:3456" \
+            -e PASSWORD="$PASSWORD" \
+            -e PUID="$APP_UID" -e PGID="$APP_GID" \
+            obsidian-headless-mcp:test
+
+          # The first start installs Obsidian Headless and obsidian-remote-mcp
+          for i in $(seq 1 300); do
+            if curl -fsS "http://$HOSTNAME_UNDER_TEST:3456/.well-known/oauth-authorization-server" >/dev/null 2>&1; then
+              echo "up after ${i}s"; exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' smoke)" != true ]; then break; fi
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
+
+      - name: End-to-end sign-in and MCP test
+        run: python3 tests/smoke_test.py "http://$HOSTNAME_UNDER_TEST:3456" "$SMOKE_PASSWORD" Smoke/Hello.md smoke-test-marker
+
+      - name: Check users, ownership and isolation
+        run: |
+          set -eux
+          docker exec smoke ps -eo pid,user,args
+          # Nothing runs as root, except tini (PID 1), which only forwards signals
+          test -z "$(docker exec smoke ps -eo pid=,user=,args= | awk '$1 != 1 && $2 == "root" && $3 !~ /^ps/')"
+          docker logs smoke 2>&1 | grep -F "running as uid $APP_UID, gid $APP_GID (PUID/PGID)"
+          # Root-owned folders from an older install were handed over
+          docker logs smoke 2>&1 | grep -F "giving /config to uid $APP_UID"
+          test -z "$(sudo find config vault \( ! -user "$APP_UID" -o ! -group "$APP_GID" \))"
+          # Sign-in keys and tokens are private
+          test -z "$(sudo find config/auth -type f ! -perm 600)"
+          test -n "$(sudo find config/auth -type f)"
+          # The backend listens on localhost only: unreachable from outside the container
+          ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' smoke)"
+          if curl -sS -m 5 "http://$ip:3457/mcp" >/dev/null 2>&1; then
+            echo "backend reachable from outside the container"; exit 1
+          fi
+          # The gate is reachable on the container's address
+          curl -fsS -m 5 "http://$ip:3456/.well-known/oauth-authorization-server" >/dev/null
+          # `ob` from a root shell runs as the app user and leaves no root-owned files
+          docker exec smoke ob --help >/dev/null
+          test -z "$(sudo find config ! -user "$APP_UID")"
+          # Secrets never appear in the logs
+          if docker logs smoke 2>&1 | grep -q -F -e "$SMOKE_PASSWORD"; then
+            echo "A secret was written to the logs"; exit 1
+          fi
+
+      - name: Restart reuses the installed tools
+        run: |
+          set -eux
+          docker restart smoke
+          for i in $(seq 1 60); do
+            curl -fsS "http://$HOSTNAME_UNDER_TEST:3456/.well-known/oauth-authorization-server" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          sleep 2
+          test "$(docker logs smoke 2>&1 | grep -c 'installing Obsidian Headless')" = 1
+          test "$(docker logs smoke 2>&1 | grep -c 'installing obsidian-remote-mcp')" = 1
+
+      - name: Check the entrypoint refuses bad users
+        run: |
+          set -eux
+          run() { # name, config dir, extra docker args...
+            name=$1; dir=$2; shift 2
+            docker run -d --name "$name" --read-only --tmpfs /tmp \
+              --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+              --security-opt no-new-privileges:true \
+              -v "$dir:/config" -v "$PWD/empty-vault:/vault" \
+              -e EXTERNAL_URL=http://127.0.0.1:3456 -e PASSWORD=x \
+              "$@" obsidian-headless-mcp:test
+            sleep 5
+            docker logs "$name" 2>&1
+          }
+          mkdir empty-vault
+          mkdir zero-config
+          run zero "$PWD/zero-config" -e PUID=0 | grep -F "refusing to run as root"
+          test "$(docker inspect -f '{{.State.Running}}' zero)" = false
+
+      - name: Container logs
+        if: always()
+        run: docker logs smoke 2>&1 | tail -150 || true
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to ghcr.io
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -34,7 +168,7 @@ jobs:
 
       - name: Image tags
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -45,12 +179,14 @@ jobs:
             type=sha
 
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max

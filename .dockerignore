@@ -1,3 +1,7 @@
 *
 !Dockerfile
 !entrypoint.sh
+!run.sh
+!ob
+!obsidian-headless/package.json
+!obsidian-headless/package-lock.json
