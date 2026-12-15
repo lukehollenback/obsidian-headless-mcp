@@ -1,0 +1,31 @@
+#!/bin/bash
+# `ob` (Obsidian Headless CLI) wrapper.
+#
+# Runs the installed CLI with the container's settings, as the same non-root user the
+# container runs as, even from a root shell (`docker exec`, or Container Manager's
+# Terminal tab). Files it creates in /config then belong to the right user.
+set -euo pipefail
+
+CLI=/config/app/obsidian-headless/node_modules/obsidian-headless/cli.js
+export HOME="${HOME:-/config/headless}"
+
+if [ ! -f "$CLI" ]; then
+  echo "ob: Obsidian Headless isn't installed yet. Start the container once and wait for it to finish installing." >&2
+  exit 1
+fi
+
+if [ "$(id -u)" = "0" ]; then
+  if [ -r /tmp/run-as ]; then
+    run_as="$(cat /tmp/run-as)"
+  else
+    run_as="$(stat -c %u:%g /config)"
+  fi
+  if [ "${run_as%%:*}" = "0" ]; then
+    echo "ob: refusing to run as root; start the container first so it can pick its user." >&2
+    exit 1
+  fi
+  exec setpriv --reuid="${run_as%%:*}" --regid="${run_as##*:}" --clear-groups -- \
+    env HOME=/config/headless node "$CLI" "$@"
+fi
+
+exec node "$CLI" "$@"

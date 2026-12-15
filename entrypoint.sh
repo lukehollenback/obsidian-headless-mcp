@@ -1,96 +1,74 @@
 #!/bin/bash
-# obsidian-headless-mcp entrypoint
+# obsidian-headless-mcp entrypoint (runs as root, briefly)
 #
-# 1. Installs the pinned versions of Obsidian Headless and obsidian-remote-mcp into
-#    /config/app (first start, or when OB_VERSION / MCP_REF change).
-# 2. With arguments (e.g. `ob login`), runs that command and exits. Used for setup.
-# 3. Without arguments, runs Obsidian Headless sync and the MCP server side by side.
-#    If either stops, the container exits so Docker restarts both.
-set -uo pipefail
+# Picks the non-root user everything runs as, makes sure that user owns and can write
+# /config and /vault, then drops to it and hands over to run.sh. Nothing else runs as root.
+#
+# Which user:
+#   1. PUID/PGID, if set in .env.
+#   2. Otherwise whoever owns /config, if that isn't root.
+#   3. Otherwise the built-in uid/gid 10001.
+# On Synology, set PUID/PGID to a non-admin user and a group that has its own Read & Write
+# entry on the folder (see the README): folder ACLs, not Linux ownership, decide access.
+set -euo pipefail
 
-APP_DIR=/config/app
-OB_DIR="$APP_DIR/obsidian-headless"
-MCP_DIR="$APP_DIR/obsidian-remote-mcp"
+APP_UID=10001
+APP_GID=10001
+CONFIG_DIR=/config
+VAULT_DIR="${VAULT_PATH:-/vault}"
 
 log() { echo "[obsidian-headless-mcp] $*"; }
 
-install_headless() {
-  if [ "$(cat "$OB_DIR/.installed" 2>/dev/null)" = "$OB_VERSION" ]; then
-    return 0
-  fi
-  log "installing obsidian-headless@$OB_VERSION from npm (first start or version change)..."
-  local tmp="$OB_DIR.tmp"
-  rm -rf "$tmp" && mkdir -p "$tmp" || return 1
-  npm install --prefix "$tmp" --no-audit --no-fund --cache /tmp/npm-cache \
-    "obsidian-headless@$OB_VERSION" || return 1
-  echo "$OB_VERSION" > "$tmp/.installed"
-  rm -rf "$OB_DIR" && mv "$tmp" "$OB_DIR"
-  log "obsidian-headless@$OB_VERSION installed"
-}
-
-install_mcp() {
-  if [ "$(cat "$MCP_DIR/.installed" 2>/dev/null)" = "$MCP_REPO@$MCP_REF" ]; then
-    return 0
-  fi
-  log "installing obsidian-remote-mcp ($MCP_REF) from $MCP_REPO (first start or version change)..."
-  local tmp="$MCP_DIR.tmp"
-  rm -rf "$tmp" && mkdir -p "$tmp" || return 1
-  git -C "$tmp" init -q \
-    && git -C "$tmp" remote add origin "$MCP_REPO" \
-    && git -C "$tmp" fetch -q --depth 1 origin "$MCP_REF" \
-    && git -C "$tmp" checkout -q --detach FETCH_HEAD \
-    || return 1
-  rm -rf "$tmp/.git"
-  (cd "$tmp" && BUN_INSTALL_CACHE_DIR=/tmp/bun-cache \
-    bun install --frozen-lockfile --production --omit=optional) || return 1
-  echo "$MCP_REPO@$MCP_REF" > "$tmp/.installed"
-  rm -rf "$MCP_DIR" && mv "$tmp" "$MCP_DIR"
-  log "obsidian-remote-mcp installed"
-}
-
-mkdir -p "$HOME" "$APP_DIR" "$(dirname "$TOKEN_STORE_PATH")" "$LOG_DIR"
-
-if ! install_headless; then
-  log "ERROR: could not install obsidian-headless@$OB_VERSION. Check the version and internet access."
-  exit 1
-fi
-if ! install_mcp; then
-  log "ERROR: could not install obsidian-remote-mcp at $MCP_REF. Check MCP_REF and internet access."
-  exit 1
+if [ "$(id -u)" != "0" ]; then
+  # Already non-root (for example `user:` in compose). /config and /vault must be writable.
+  exec /usr/local/bin/run.sh "$@"
 fi
 
-# Setup mode: run the given command (e.g. `ob login`) and exit
-if [ "$#" -gt 0 ]; then
-  exec "$@"
-fi
-
-pids=()
-
-if ob sync-status --path "$VAULT_PATH" >/dev/null 2>&1; then
-  log "starting Obsidian Headless sync for $VAULT_PATH"
-  ob sync --continuous --path "$VAULT_PATH" &
-  pids+=($!)
+if [ -n "${PUID:-}" ]; then
+  RUN_UID="$PUID"; RUN_GID="${PGID:-$PUID}"; how="PUID/PGID"
+elif [ "$(stat -c %u "$CONFIG_DIR")" != "0" ]; then
+  RUN_UID="$(stat -c %u "$CONFIG_DIR")"; RUN_GID="$(stat -c %g "$CONFIG_DIR")"; how="owner of $CONFIG_DIR"
 else
-  log "WARNING: Obsidian Sync is not set up for $VAULT_PATH yet."
-  log "Run the one-time setup from the README (ob login, ob sync-setup), then restart."
-  log "Starting the MCP server only."
+  RUN_UID="$APP_UID"; RUN_GID="$APP_GID"; how="built-in app user"
 fi
 
-log "starting obsidian-remote-mcp on port $PORT"
-(cd "$MCP_DIR" && exec bun run src/server.ts) &
-pids+=($!)
+if [ "$RUN_UID" = "0" ]; then
+  log "ERROR: refusing to run as root. Set PUID/PGID in .env to a non-root user and group."
+  exit 1
+fi
 
-stop() {
-  log "stopping..."
-  kill -TERM "${pids[@]}" 2>/dev/null
-  wait "${pids[@]}" 2>/dev/null
-  exit 0
-}
-trap stop TERM INT
+# Hand over anything not yet owned by the run-as user. Covers upgrades from v0.1.x, which
+# ran as root, and files created as root (for example `ob login` run in a root shell).
+for dir in "$CONFIG_DIR" "$VAULT_DIR"; do
+  if [ -n "$(find "$dir" \( ! -user "$RUN_UID" -o ! -group "$RUN_GID" \) -print -quit 2>/dev/null)" ]; then
+    log "giving $dir to uid $RUN_UID, gid $RUN_GID (one-time after an upgrade, or after files were created as root)"
+    chown -R "$RUN_UID:$RUN_GID" "$dir"
+  fi
+done
 
-wait -n "${pids[@]}"
-status=$?
-log "a process exited with status $status; stopping so Docker restarts the container"
-kill -TERM "${pids[@]}" 2>/dev/null
-wait "${pids[@]}" 2>/dev/null
-exit 1
+drop() { setpriv --reuid="$RUN_UID" --regid="$RUN_GID" --clear-groups --inh-caps=-all -- "$@"; }
+
+for dir in "$CONFIG_DIR" "$VAULT_DIR"; do
+  # shellcheck disable=SC2016 # $1 is expanded by the inner shell
+  if ! drop sh -c 'f="$1/.write-test"; : > "$f" && rm -f "$f"' _ "$dir" 2>/dev/null; then
+    cat >&2 <<EOF
+ERROR: uid $RUN_UID (gid $RUN_GID, from $how) can't write to $dir.
+On Synology, folder ACLs decide who can write, not Linux ownership. An account that writes
+only through a group (for example administrators) loses that group here, because the
+container runs with just one group.
+Fix one of these, then restart:
+  - Set PUID and PGID in .env to a user and a group that the folder's ACL allows to write.
+    Run 'id <user>' over SSH for the numbers. A non-admin user plus a group with its own
+    Read & Write entry is the safest choice.
+  - Or give that account its own Read & Write entry on the folder
+    (File Station > Properties > Permission > Create).
+EOF
+    exit 1
+  fi
+done
+
+# Record who we run as, so the `ob` wrapper (used from `docker exec` shells) matches.
+echo "$RUN_UID:$RUN_GID" > /tmp/run-as
+
+log "running as uid $RUN_UID, gid $RUN_GID ($how)"
+exec setpriv --reuid="$RUN_UID" --regid="$RUN_GID" --clear-groups --inh-caps=-all -- /usr/local/bin/run.sh "$@"

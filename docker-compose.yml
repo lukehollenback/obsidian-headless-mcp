@@ -3,11 +3,12 @@
 # Folder layout next to this file:
 #   .env      <- copy of .env.example, filled in
 #   vault/    <- your notes (create empty)
-#   config/   <- logins, OAuth sign-ins, logs, downloaded tools (create empty)
+#   config/   <- Sync login, sign-ins, logs, installed tools (create empty)
+# Create both folders yourself, as your NAS user. On Synology, set PUID/PGID (see the README).
 
 services:
   obsidian:
-    image: ghcr.io/lukehollenback/obsidian-headless-mcp:0.1.0
+    image: ghcr.io/lukehollenback/obsidian-headless-mcp:0.2.0
     container_name: obsidian-headless-mcp
     restart: unless-stopped
     env_file: .env
@@ -15,13 +16,29 @@ services:
       - ./vault:/vault
       - ./config:/config
     # No ports published: only cloudflared can reach it, over the internal Docker network.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    # Only what the entrypoint needs to hand the folders to a non-root user and switch to it.
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 300
+    mem_limit: 1g
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0
     container_name: obsidian-cloudflared
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 256m
     depends_on:
       - obsidian

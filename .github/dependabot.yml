@@ -1,0 +1,25 @@
+version: 2
+updates:
+  # Pinned action SHAs in the workflow
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Base image digests in the Dockerfile
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # cloudflared version in docker-compose.yml
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Obsidian Headless lockfile (scripts/upgrade.sh also covers it)
+  - package-ecosystem: npm
+    directory: /obsidian-headless
+    schedule:
+      interval: weekly
