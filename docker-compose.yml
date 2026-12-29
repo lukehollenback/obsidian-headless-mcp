@@ -8,8 +8,8 @@
 
 services:
   obsidian:
-    # The newest 0.2.x release. Pin an exact version (0.2.2) to choose each update yourself.
-    image: ghcr.io/lukehollenback/obsidian-headless-mcp:0.2
+    # The newest build of main. To go back to an earlier one, use its commit: sha-1a2b3c4
+    image: ghcr.io/lukehollenback/obsidian-headless-mcp:latest
     container_name: obsidian-headless-mcp
     restart: unless-stopped
     env_file: .env
