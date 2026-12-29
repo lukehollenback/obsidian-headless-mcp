@@ -2,7 +2,7 @@
 # obsidian-headless-mcp: everything after the drop from root
 #
 # 1. Installs Obsidian Headless and obsidian-remote-mcp into /config/app from pinned sources
-#    (first start, or when the pinned versions change).
+#    (first start, or when the pinned versions or the image's Node major version change).
 # 2. With arguments (for example `ob login`), runs that command and exits.
 # 3. Without arguments, runs three processes side by side and exits if any of them stops,
 #    so Docker restarts the container:
@@ -18,10 +18,14 @@ OB_LOCK=/opt/obsidian-headless/package-lock.json
 
 log() { echo "[obsidian-headless-mcp] $*"; }
 
-lock_hash() { sha256sum "$OB_LOCK" | cut -d' ' -f1; }
+# The lockfile, plus the ABI of the Node that runs it: better-sqlite3's native module only
+# loads in the Node major version it was installed for.
+headless_stamp() {
+  echo "$(sha256sum "$OB_LOCK" | cut -d' ' -f1) node-abi-$(node -p process.versions.modules)"
+}
 
 install_headless() {
-  local want; want="$(lock_hash)"
+  local want; want="$(headless_stamp)"
   if [ "$(cat "$OB_DIR/.installed" 2>/dev/null)" = "$want" ]; then
     return 0
   fi
