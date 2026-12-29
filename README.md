@@ -219,7 +219,7 @@ The Cloudflare tunnel and its `obsidian:3456` target don't change. The old `conf
 
 ## Updating your server
 
-Releases are tagged (`v0.2.2`, …) and published as `ghcr.io/lukehollenback/obsidian-headless-mcp:<version>`. `docker-compose.yml` points at a release line, `:0.2`, which moves to each new 0.2.x release. To update, run this in the project folder, then start a new Claude chat:
+Every change merged to `main` is tested, then published as `ghcr.io/lukehollenback/obsidian-headless-mcp:latest`, which `docker-compose.yml` uses. To update, run this in the project folder, then start a new Claude chat:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -235,13 +235,17 @@ cd /volume1/docker/obsidian-headless-mcp && docker compose -p obsidian-headless-
 
 The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. Containers restart only when an image or the configuration changed.
 
-A release that needs changes to your setup starts a new line (`0.3.0`), so it never installs itself. To move to it, read its notes in this README and change the tag in `docker-compose.yml`. To go back to an earlier release, or to choose every update yourself, put an exact version there instead, such as `:0.2.2`. cloudflared has its own exact version in the same file, so update that line by hand.
+**To go back to an earlier build,** replace `latest` in `docker-compose.yml` with `sha-` and the first seven characters of that commit, such as `sha-1a2b3c4`, and run the same command. Every build is listed on the [package page](https://github.com/lukehollenback/obsidian-headless-mcp/pkgs/container/obsidian-headless-mcp). This also pins it, so nothing updates until you change it back.
+
+cloudflared has its own exact version in the same file, so update that line by hand.
+
+Versions before this used release lines such as `:0.1` and `:0.2`. Those tags no longer move, so a `docker-compose.yml` that still names one gets no more updates. Change it to `:latest`.
 
 A new release with newer versions of Obsidian Headless, obsidian-remote-mcp or Node installs the tools again on its first start, which needs internet access. Your vault, Sync login and sign-ins are kept.
 
 ## Upgrading to newer versions
 
-Everything is pinned to exact versions, so a rebuild never picks up anything new on its own. A new release takes four steps.
+Everything is pinned to exact versions, so a rebuild never picks up anything new on its own. An upgrade takes four steps.
 
 **1. Find and apply upgrades.** From a clone of this repo, on a machine with Docker and npm:
 
@@ -265,13 +269,7 @@ The script warns, and changes nothing, if a tag now points to a different commit
 
 **3. Test.** Open a pull request. CI builds the image, installs everything from the new pins and runs the end-to-end test. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
 
-**4. Release.** Merge, then tag the next version and push the tag:
-
-```bash
-git fetch origin && git tag -a v0.2.3 -m v0.2.3 origin/main && git push origin v0.2.3
-```
-
-That publishes the image for amd64 and arm64. It also moves the release line that `docker-compose.yml` points at, so servers on a schedule install it by themselves. Start a new line (`v0.3.0`) for a release that needs setup changes, and change the tag in `docker-compose.yml` to match. See [Updating your server](#updating-your-server).
+**4. Merge.** That publishes `:latest` for amd64 and arm64 if the tests pass, and servers on a schedule install it by themselves. If the change needs a new setting or an edit to `docker-compose.yml`, update your server's files before you merge. See [Updating your server](#updating-your-server).
 
 ## Security notes
 
@@ -284,7 +282,7 @@ That publishes the image for amd64 and arm64. It also moves the release line tha
 - **Your Obsidian login lives in `config/`.** Anyone who can read that folder can use your Sync account. Keep `config/` and `.env` readable only by the container's user and admins.
 - **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so note contents pass through Cloudflare's network in the clear on the way to the container.
 - **Remaining download.** better-sqlite3 fetches its prebuilt native module from its GitHub releases on first start, without a pinned checksum. Everything else is checked against a pinned hash or commit.
-- **Upstream trust.** You're trusting obsidian-remote-mcp (one maintainer, no releases), Obsidian Headless (beta) and mcp-auth-proxy with your vault. Each release pins them, so nothing changes until a new release. If your server updates on a schedule, you're also trusting this repo's releases. To review each one first, pin an exact version.
+- **Upstream trust.** You're trusting obsidian-remote-mcp (one maintainer, no releases), Obsidian Headless (beta) and mcp-auth-proxy with your vault. Each build pins them, so nothing changes until a pull request here changes a pin. If your server updates on a schedule, whatever is merged to `main` reaches it, so review Dependabot's pull requests before merging them.
 
 ## Good to know
 
@@ -314,7 +312,7 @@ That publishes the image for amd64 and arm64. It also moves the release line tha
 docker build -t obsidian-headless-mcp:dev .
 ```
 
-Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:edge`. Pushing a `v*` tag publishes `:<version>`, `:<major>.<minor>` and `:latest` for amd64 and arm64.
+Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:latest` and `:sha-<commit>` for amd64 and arm64.
 
 ## Credits
 
