@@ -289,7 +289,7 @@ The script warns, and changes nothing, if a tag now points to a different commit
 - **Obsidian Headless is in open beta.** If its login stops persisting after an upgrade, check its [docs](https://obsidian.md/help/headless) for changes.
 - **No `vault_cli`.** obsidian-remote-mcp can drive a desktop Obsidian app through its CLI. There's no app here, so that permission is never granted.
 - **`vault_move` stays listed in read-only mode.** It can still preview a move, but refuses to make one. CI checks this.
-- **Server instructions aren't passed on.** obsidian-remote-mcp may send usage instructions when a client connects, and mcp-auth-proxy (v2.11.1) doesn't relay them. Its `vault_context` tool and your `VAULT_CONTEXT_PATH` note cover the same ground.
+- **Server instructions aren't passed on.** obsidian-remote-mcp may send usage instructions when a client connects, and mcp-auth-proxy (v2.11.5) doesn't relay them. Its `vault_context` tool and your `VAULT_CONTEXT_PATH` note cover the same ground.
 
 ## Troubleshooting
 

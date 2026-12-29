@@ -16,8 +16,8 @@
 # Supply chain: base images are pinned by digest, and each source is pinned to an exact
 # version or commit. To upgrade, run scripts/upgrade.sh (see the README).
 
-ARG PROXY_VERSION=v2.11.1
-ARG PROXY_COMMIT=6d6eea83493f251f946d3d6ef86c63a676d90244
+ARG PROXY_VERSION=v2.11.5
+ARG PROXY_COMMIT=54220d9811390a37f65104d2372a228cdb7b3fe2
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS proxy
 
