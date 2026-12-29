@@ -29,7 +29,7 @@ services:
     mem_limit: 1g
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.2
+    image: cloudflare/cloudflared:latest
     container_name: obsidian-cloudflared
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]

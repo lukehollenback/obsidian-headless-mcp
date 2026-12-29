@@ -11,7 +11,6 @@
 #   - bun                       version obsidian-remote-mcp declares, + digest (Dockerfile)
 #   - Obsidian Headless         version + full lockfile      (obsidian-headless/)
 #   - Node and Go base images   tag + digest                 (Dockerfile)
-#   - cloudflared               tag                          (docker-compose.yml)
 # Needs: git, curl, perl, npm. Docker with buildx for image digests; without it, digests
 # are skipped and reported. Works with the macOS system bash (3.2) and BSD tools.
 set -euo pipefail
@@ -22,7 +21,6 @@ APPLY=false
 [ "${1:-}" = "--apply" ] && APPLY=true
 
 DOCKERFILE=Dockerfile
-COMPOSE=docker-compose.yml
 OB_DIR=obsidian-headless
 CHANGES=0
 WARNINGS=0
@@ -159,19 +157,6 @@ else
   warn "Go: could not reach go.dev"
 fi
 say "      Node major version is not changed automatically. Check https://nodejs.org for a newer LTS."
-
-# 6. cloudflared
-cur_cf="$(grep -Eo 'cloudflare/cloudflared:[^[:space:]]+' "$COMPOSE" | head -1)"; cur_cf="${cur_cf#*:}"
-new_cf="$(latest_tag https://github.com/cloudflare/cloudflared '^[0-9]{4}\.[0-9]+\.[0-9]+$')"
-if [ -z "$new_cf" ]; then
-  warn "cloudflared: could not list tags"
-elif [ "$new_cf" = "$cur_cf" ]; then
-  say "OK    cloudflared $cur_cf is the latest"
-else
-  say "NEW   cloudflared $cur_cf -> $new_cf"
-  CHANGES=$((CHANGES + 1))
-  $APPLY && replace "$COMPOSE" 'cloudflare/cloudflared:[^\s]+' "cloudflare/cloudflared:$new_cf"
-fi
 
 say
 if [ "$CHANGES" -eq 0 ]; then

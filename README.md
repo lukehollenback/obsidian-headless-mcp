@@ -233,21 +233,21 @@ The `pull` matters. **Build** in Container Manager often won't download a newer 
 cd /volume1/docker/obsidian-headless-mcp && docker compose -p obsidian-headless-mcp pull && docker compose -p obsidian-headless-mcp up -d
 ```
 
-The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. Containers restart only when an image or the configuration changed.
+The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. The same command updates cloudflared, which also follows `:latest`. Containers restart only when an image or the configuration changed.
 
 **To go back to an earlier build,** replace `latest` in `docker-compose.yml` with `sha-` and the first seven characters of that commit, such as `sha-1a2b3c4`, and run the same command. Every build is listed on the [package page](https://github.com/lukehollenback/obsidian-headless-mcp/pkgs/container/obsidian-headless-mcp). This also pins it, so nothing updates until you change it back.
-
-cloudflared has its own exact version in the same file, so update that line by hand.
 
 Versions before this used release lines such as `:0.1` and `:0.2`. Those tags no longer move, so a `docker-compose.yml` that still names one gets no more updates. Change it to `:latest`.
 
 A new release with newer versions of Obsidian Headless, obsidian-remote-mcp or Node installs the tools again on its first start, which needs internet access. Your vault, Sync login and sign-ins are kept.
 
-## Upgrading to newer versions
+## Upgrading What's in the Image
 
-Everything is pinned to exact versions, so a rebuild never picks up anything new on its own. An upgrade takes four steps.
+This is for changing what the image contains. Your server doesn't need it: it picks up each new build as described in [Updating your server](#updating-your-server).
 
-**1. Find and apply upgrades.** From a clone of this repo, on a machine with Docker and npm:
+The bundled tools and base images are pinned to exact versions, so a new one only arrives through a pull request. Only the base system's few OS packages are taken fresh at each build. cloudflared isn't part of the image, and `docker-compose.yml` follows its `:latest`.
+
+**1. Find upgrades.** Each week, Dependabot opens pull requests for the base images, the workflow's actions and Obsidian Headless. It doesn't watch obsidian-remote-mcp or mcp-auth-proxy, so run the script for those, from a clone of this repo on a machine with Docker and npm. It covers everything in the table:
 
 ```bash
 scripts/upgrade.sh           # report what's out of date
@@ -261,13 +261,12 @@ scripts/upgrade.sh --apply   # write the new versions into the files
 | Bun | `oven/bun:` tag and digest in the Dockerfile | The version obsidian-remote-mcp declares, then its digest |
 | Obsidian Headless | [`obsidian-headless/`](obsidian-headless/) | Newest npm version; regenerates the whole lockfile |
 | Node, Go | tags and digests in the Dockerfile | Fresh digests for the current tags; newest Go release |
-| cloudflared | image tag in `docker-compose.yml` | Newest release tag |
 
-The script warns, and changes nothing, if a tag now points to a different commit than the one pinned. Dependabot also opens pull requests for the base images, cloudflared, the workflow's actions and the Obsidian Headless lockfile each week. It doesn't watch obsidian-remote-mcp or mcp-auth-proxy, so run the script for those.
+The script warns, and changes nothing, if a tag now points to a different commit than the one pinned.
 
 **2. Review.** Check `git diff`, and read the upstream changes at the compare links the script prints. obsidian-remote-mcp has no releases, so read its commits, and its [server reference](https://github.com/nweii/obsidian-remote-mcp/blob/main/docs/server.md) for new settings.
 
-**3. Test.** Open a pull request. CI builds the image, installs everything from the new pins and runs the end-to-end test. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
+**3. Test.** Open a pull request, unless Dependabot already did. CI builds the image, installs everything from the new pins and runs the end-to-end test. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
 
 **4. Merge.** That publishes `:latest` for amd64 and arm64 if the tests pass, and servers on a schedule install it by themselves. If the change needs a new setting or an edit to `docker-compose.yml`, update your server's files before you merge. See [Updating your server](#updating-your-server).
 
