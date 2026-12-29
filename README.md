@@ -219,9 +219,23 @@ The Cloudflare tunnel and its `obsidian:3456` target don't change. The old `conf
 
 ## Updating your server
 
-Releases are tagged (`v0.2.0`, …) and published as `ghcr.io/lukehollenback/obsidian-headless-mcp:<version>`. To move your server to a new release, change the image version in `docker-compose.yml` and run `docker compose up -d`, or **Build** the project in Container Manager. Then start a new Claude chat.
+Releases are tagged (`v0.2.2`, …) and published as `ghcr.io/lukehollenback/obsidian-headless-mcp:<version>`. `docker-compose.yml` points at a release line, `:0.2`, which moves to each new 0.2.x release. To update, run this in the project folder, then start a new Claude chat:
 
-Use version tags rather than `latest`. Container Manager often won't download a newer `latest`, but it always downloads a tag it hasn't seen.
+```bash
+docker compose pull && docker compose up -d
+```
+
+The `pull` matters. **Build** in Container Manager often won't download a newer image under a tag it already has.
+
+**To update on a schedule on Synology,** go to **Control Panel → Task Scheduler → Create → Scheduled Task → User-defined script**, choose the user `root` and a weekly time, and enter this with your own folder:
+
+```bash
+cd /volume1/docker/obsidian-headless-mcp && docker compose -p obsidian-headless-mcp pull && docker compose -p obsidian-headless-mcp up -d
+```
+
+The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. Containers restart only when an image or the configuration changed.
+
+A release that needs changes to your setup starts a new line (`0.3.0`), so it never installs itself. To move to it, read its notes in this README and change the tag in `docker-compose.yml`. To go back to an earlier release, or to choose every update yourself, put an exact version there instead, such as `:0.2.2`. cloudflared has its own exact version in the same file, so update that line by hand.
 
 A new release with newer versions of Obsidian Headless, obsidian-remote-mcp or Node installs the tools again on its first start, which needs internet access. Your vault, Sync login and sign-ins are kept.
 
@@ -254,10 +268,10 @@ The script warns, and changes nothing, if a tag now points to a different commit
 **4. Release.** Merge, then tag the next version and push the tag:
 
 ```bash
-git fetch origin && git tag -a v0.2.1 -m v0.2.1 origin/main && git push origin v0.2.1
+git fetch origin && git tag -a v0.2.3 -m v0.2.3 origin/main && git push origin v0.2.3
 ```
 
-That publishes the image for amd64 and arm64. Change the version in `docker-compose.yml` to match, commit it, and follow [Updating your server](#updating-your-server).
+That publishes the image for amd64 and arm64. It also moves the release line that `docker-compose.yml` points at, so servers on a schedule install it by themselves. Start a new line (`v0.3.0`) for a release that needs setup changes, and change the tag in `docker-compose.yml` to match. See [Updating your server](#updating-your-server).
 
 ## Security notes
 
@@ -270,7 +284,7 @@ That publishes the image for amd64 and arm64. Change the version in `docker-comp
 - **Your Obsidian login lives in `config/`.** Anyone who can read that folder can use your Sync account. Keep `config/` and `.env` readable only by the container's user and admins.
 - **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so note contents pass through Cloudflare's network in the clear on the way to the container.
 - **Remaining download.** better-sqlite3 fetches its prebuilt native module from its GitHub releases on first start, without a pinned checksum. Everything else is checked against a pinned hash or commit.
-- **Upstream trust.** You're trusting obsidian-remote-mcp (one maintainer, no releases), Obsidian Headless (beta) and mcp-auth-proxy with your vault. Pinning means nothing changes until you upgrade, so review the changes when you do.
+- **Upstream trust.** You're trusting obsidian-remote-mcp (one maintainer, no releases), Obsidian Headless (beta) and mcp-auth-proxy with your vault. Each release pins them, so nothing changes until a new release. If your server updates on a schedule, you're also trusting this repo's releases. To review each one first, pin an exact version.
 
 ## Good to know
 
