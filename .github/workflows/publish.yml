@@ -121,6 +121,28 @@ jobs:
           test "$(docker logs smoke 2>&1 | grep -c 'installing Obsidian Headless')" = 1
           test "$(docker logs smoke 2>&1 | grep -c 'installing obsidian-remote-mcp')" = 1
 
+      - name: A different Node version reinstalls Obsidian Headless
+        run: |
+          set -eux
+          app=/config/app/obsidian-headless
+          load="const D = require('$app/node_modules/better-sqlite3'); new D(':memory:').close()"
+          docker exec smoke node -e "$load"
+          # What an image with another Node leaves behind: the same lockfile, a native module
+          # that doesn't load, and a stamp naming the other Node (or none, before v0.2.2)
+          for stamp in 's/node-abi-.*/node-abi-1/' 's/ node-abi-.*//'; do
+            docker exec -u "$APP_UID:$APP_GID" smoke sh -c \
+              "sed -i '$stamp' $app/.installed && echo broken > $app/node_modules/better-sqlite3/build/Release/better_sqlite3.node"
+            if docker exec smoke node -e "$load" 2>/dev/null; then echo "module still loads"; exit 1; fi
+            docker restart smoke
+            for _ in $(seq 1 120); do
+              docker exec smoke node -e "$load" 2>/dev/null && break
+              sleep 1
+            done
+            docker exec smoke node -e "$load"
+          done
+          test "$(docker logs smoke 2>&1 | grep -c 'installing Obsidian Headless')" = 3
+          test "$(docker logs smoke 2>&1 | grep -c 'installing obsidian-remote-mcp')" = 1
+
       - name: Check the entrypoint refuses bad users
         run: |
           set -eux
