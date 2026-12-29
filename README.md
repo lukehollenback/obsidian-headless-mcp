@@ -223,7 +223,7 @@ Releases are tagged (`v0.2.0`, …) and published as `ghcr.io/lukehollenback/obs
 
 Use version tags rather than `latest`. Container Manager often won't download a newer `latest`, but it always downloads a tag it hasn't seen.
 
-A new release with newer versions of Obsidian Headless or obsidian-remote-mcp installs them on its first start. Your vault, Sync login and sign-ins are kept.
+A new release with newer versions of Obsidian Headless, obsidian-remote-mcp or Node installs the tools again on its first start, which needs internet access. Your vault, Sync login and sign-ins are kept.
 
 ## Upgrading to newer versions
 
