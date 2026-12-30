@@ -67,7 +67,7 @@ COPY --chmod=755 entrypoint.sh run.sh ob /usr/local/bin/
 
 # What gets installed on first start (bump with scripts/upgrade.sh)
 ENV MCP_REPO=https://github.com/nweii/obsidian-remote-mcp.git \
-    MCP_REF=e597b82e80f4558f9827ce31a6d73ff949c65e08
+    MCP_REF=cf38178a4d3fa1b96d0abfd688ae45b4f2e2fff9
 
 # Runtime defaults. Everything here can be overridden in .env.
 ENV HOME=/config/headless \
