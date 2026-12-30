@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/icon.svg" alt="obsidian-headless-mcp logo" width="64" height="64">
-  <h1>obsidian-headless-mcp<br><sub>Your Obsidian Vault for Claude, From Your NAS</sub></h1>
+  <h1>Obsidian Headless MCP<br><sub>NAS-hosted Obsidian Vault Access for Agents</sub></h1>
   <a href="https://github.com/lukehollenback/obsidian-headless-mcp/actions/workflows/publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/lukehollenback/obsidian-headless-mcp/publish.yml?label=build%20and%20test" alt="Build and test"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/lukehollenback/obsidian-headless-mcp" alt="License"></a>
 </div>
