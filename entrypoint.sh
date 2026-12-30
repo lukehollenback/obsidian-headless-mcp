@@ -17,11 +17,15 @@ APP_GID=10001
 CONFIG_DIR=/config
 VAULT_DIR="${VAULT_PATH:-/vault}"
 
+# tini starts after the switch to the non-root user. As root it couldn't pass on Docker's
+# stop signal: the compose file drops the capability to signal another user's processes.
+RUN=(/usr/bin/tini -- /usr/local/bin/run.sh)
+
 log() { echo "[obsidian-headless-mcp] $*"; }
 
 if [ "$(id -u)" != "0" ]; then
   # Already non-root (for example `user:` in compose). /config and /vault must be writable.
-  exec /usr/local/bin/run.sh "$@"
+  exec "${RUN[@]}" "$@"
 fi
 
 if [ -n "${PUID:-}" ]; then
@@ -91,4 +95,4 @@ done
 echo "$RUN_UID:$RUN_GID" > /tmp/run-as
 
 log "running as uid $RUN_UID, gid $RUN_GID ($how)"
-exec setpriv --reuid="$RUN_UID" --regid="$RUN_GID" --clear-groups --inh-caps=-all -- /usr/local/bin/run.sh "$@"
+exec setpriv --reuid="$RUN_UID" --regid="$RUN_GID" --clear-groups --inh-caps=-all -- "${RUN[@]}" "$@"
