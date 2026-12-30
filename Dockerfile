@@ -53,8 +53,8 @@ LABEL org.opencontainers.image.title="obsidian-headless-mcp" \
       org.opencontainers.image.licenses="MIT" \
       io.github.lukehollenback.mcp-auth-proxy.version="$PROXY_VERSION"
 
-# git: fetches obsidian-remote-mcp by commit. tini: PID 1. setpriv (util-linux, in the
-# base image) drops from root to the run-as user.
+# git: fetches obsidian-remote-mcp by commit. tini: PID 1, started by entrypoint.sh.
+# setpriv (util-linux, in the base image) drops from root to the run-as user.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates tini \
  && rm -rf /var/lib/apt/lists/*
@@ -88,4 +88,4 @@ EXPOSE 3456
 HEALTHCHECK --interval=60s --timeout=10s --start-period=300s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3456)+'/.well-known/oauth-authorization-server').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

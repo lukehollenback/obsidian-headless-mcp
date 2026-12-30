@@ -46,7 +46,7 @@ Tokens, registered clients and the signing keys live in `config/auth/`. To sign 
   - mcp-auth-proxy is pinned to a tag and that tag's commit, so the build fails if the tag is moved.
   - Base images (Node, Bun, Go) are pinned by digest.
 - **Runs unprivileged.** The container starts as root only long enough to pick a user, give it `config/` and `vault/`, and check it can write there. Then everything runs as that user. By default that's whoever owns `config/`; you can choose with `PUID`/`PGID`. The compose file also makes the filesystem read-only, drops every Linux capability except the three that startup step needs, and blocks privilege escalation.
-- **Tested on every build.** CI starts the image with the compose file's hardening and runs [an end-to-end test](tests/smoke_test.py). It walks through Claude's full sign-in flow, checks that bad passwords, tokens, redirect addresses and missing PKCE are refused, and reads a note through the gate. It also checks that read-only mode refuses writes, that nothing but tini runs as root, that the backend can't be reached from outside, and that secrets stay out of the logs.
+- **Tested on every build.** CI starts the image with the compose file's hardening and runs [an end-to-end test](tests/smoke_test.py). It walks through Claude's full sign-in flow, checks that bad passwords, tokens, redirect addresses and missing PKCE are refused, and reads a note through the gate. It also checks that read-only mode refuses writes, that nothing runs as root, that stopping the container shuts everything down cleanly, that the backend can't be reached from outside, and that secrets stay out of the logs.
 - **Build records.** Published images carry SBOM and provenance attestations.
 
 ## Setup
