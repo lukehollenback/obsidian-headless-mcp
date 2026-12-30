@@ -50,7 +50,7 @@ if [ "$(stat -c %a "$VAULT_DIR")" = "0" ]; then
     cat >&2 <<EOF
 ERROR: $VAULT_DIR has no permission bits (mode 000), which on Synology means ACL-managed.
 obsidian-remote-mcp would make every note it edits unreadable there. Switch the vault folder
-to plain Linux permissions first (see "Vault permissions on Synology" in the README):
+to plain Linux permissions first (see "give the vault plain Linux permissions" in the README):
   sudo chown -R ${PUID:-1029}:${PGID:-65536} vault
   sudo find vault -type d -exec chmod 770 {} +
   sudo find vault -type f -exec chmod 660 {} +
