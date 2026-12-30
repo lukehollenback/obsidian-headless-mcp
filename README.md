@@ -1,29 +1,35 @@
-# obsidian-headless-mcp
+<div align="center">
+  <img src="assets/icon.svg" alt="obsidian-headless-mcp logo" width="64" height="64">
+  <h1>obsidian-headless-mcp<br><sub>Your Obsidian Vault for Claude, From Your NAS</sub></h1>
+  <a href="https://github.com/lukehollenback/obsidian-headless-mcp/actions/workflows/publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/lukehollenback/obsidian-headless-mcp/publish.yml?label=build%20and%20test" alt="Build and test"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/lukehollenback/obsidian-headless-mcp" alt="License"></a>
+</div>
 
-Give Claude (web, mobile, scheduled tasks) and other MCP clients access to your Obsidian vault, from a container on your own NAS or server. No desktop app has to be running.
+Gives Claude (web, mobile, scheduled tasks) and other MCP clients access to your Obsidian vault, from a container on your own NAS or server. No desktop app has to be running. Obsidian's own [command-line Sync client](https://obsidian.md/help/headless) keeps the vault current, [obsidian-remote-mcp](https://github.com/nweii/obsidian-remote-mcp) provides the tools, and an OAuth sign-in and a Cloudflare Tunnel make them reachable from anywhere, by you only. It's the same pattern as [icloud-remote-mcp](https://github.com/lukehollenback/icloud-remote-mcp) and [web-remote-mcp](https://github.com/lukehollenback/web-remote-mcp), and isn't affiliated with Obsidian.
 
-The compose file runs two containers:
-
-- **obsidian-headless-mcp** (this repo's image), which runs three things:
-  - **[Obsidian Headless](https://obsidian.md/help/headless)**: Obsidian's official command-line Sync client. It keeps a copy of your vault current through Obsidian Sync.
-  - **[obsidian-remote-mcp](https://github.com/nweii/obsidian-remote-mcp)**: the MCP server for that vault, with read-only mode and `.mcpignore`. It listens on localhost only, inside the container.
-  - **[mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)**: an OAuth 2.1 sign-in gate in front of it, and the only thing exposed. It serves `/mcp` and forwards only requests that carry a token it issued.
-- **cloudflared** (Cloudflare's official image), which connects a Cloudflare Tunnel. That gives the server a public HTTPS address without opening ports on your router. Cloud-hosted MCP clients such as claude.ai need a public address, so a VPN or LAN address won't work.
+## How It Fits Together
 
 ```
 Claude ──HTTPS──► Cloudflare ──tunnel──► cloudflared ──HTTP──► mcp-auth-proxy ──► obsidian-remote-mcp ──► /vault ◄──► Obsidian Sync ◄──► your devices
                                          └────────────── Docker network on your server ──────────────┘
 ```
 
-This is the same pattern as [icloud-remote-mcp](https://github.com/lukehollenback/icloud-remote-mcp).
+| Piece | Container | What it does |
+|---|---|---|
+| [Obsidian Headless](https://obsidian.md/help/headless) | `obsidian-headless-mcp` | Obsidian's official command-line Sync client. It keeps a copy of your vault current through Obsidian Sync. |
+| [obsidian-remote-mcp](https://github.com/nweii/obsidian-remote-mcp) | `obsidian-headless-mcp` | The MCP server for that vault, with read-only mode and `.mcpignore`. It listens on localhost only, inside the container. |
+| [mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy) | `obsidian-headless-mcp` | The OAuth 2.1 sign-in gate, and the only thing the container exposes. It serves `/mcp` and forwards only requests that carry a token it issued. |
+| [cloudflared](https://github.com/cloudflare/cloudflared) | `obsidian-cloudflared` | Connects the tunnel, which gives the server a public HTTPS address without opening ports on your router. |
 
-## Requirements
+Claude's cloud calls the server, so a VPN or LAN address won't work. To use Tailscale Funnel or a reverse proxy instead of Cloudflare, delete the `cloudflared` service and point yours at `obsidian:3456`. cloudflared stays in its own container so it updates on its own schedule, straight from Cloudflare.
+
+You need:
 
 - An [Obsidian Sync](https://obsidian.md/sync) subscription
 - Docker with Compose, on an always-on machine (Synology Plus models, other NAS boxes, a home server or a VPS). Images are built for `amd64` and `arm64`.
 - A domain on Cloudflare (free plan) for the tunnel. Tailscale Funnel or a reverse proxy also work.
 
-## How sign-in works
+### How Sign-In Works
 
 The tunnel secures the connection, not who can use it. Your server's address is public, and anyone can reach it. mcp-auth-proxy decides who gets in:
 
@@ -36,9 +42,9 @@ Behind the gate, obsidian-remote-mcp accepts only one credential: a random key t
 
 Tokens, registered clients and the signing keys live in `config/auth/`. To sign out every client, stop the container, delete that folder and start it again. New signing keys are created, so every existing token stops working at once. Disconnecting a connector in Claude doesn't do this on the server: an access token it already holds stays valid until it expires (up to 24 hours).
 
-## About the image
+## The Image
 
-- **What's bundled.** mcp-auth-proxy (MIT) is built from source and bundled. Obsidian Headless is proprietary and obsidian-remote-mcp has no license, so neither can be redistributed. On first start, the container installs them into `config/app` from pinned sources. Later starts reuse that copy. The first start takes 1–2 minutes and needs internet access.
+- **What's bundled.** mcp-auth-proxy (MIT) is built from source and bundled, with its license in `/usr/share/licenses`. Obsidian Headless is proprietary and obsidian-remote-mcp has no license, so neither can be redistributed, and both stay under their owners' terms. On first start, the container installs them into `config/app` from pinned sources. Later starts reuse that copy. The first start takes 1–2 minutes and needs internet access.
 - **Pinned supply chain.**
   - Obsidian Headless and its whole dependency tree come from the lockfile in [`obsidian-headless/`](obsidian-headless/). npm checks every package against its integrity hash.
   - Install scripts are turned off, except for better-sqlite3, which downloads its prebuilt native module.
@@ -51,7 +57,7 @@ Tokens, registered clients and the signing keys live in `config/auth/`. To sign 
 
 ## Setup
 
-### 1. Folders and settings
+### Step 1: Create the folders and settings.
 
 Create a folder (for example `/volume1/docker/obsidian` on Synology) containing:
 
@@ -64,7 +70,7 @@ config/              (empty)
 
 Create the folders yourself, as your own NAS user (in File Station on Synology). Back up your vault before you start.
 
-#### On Synology: pick the user the container runs as
+#### On Synology: pick the user the container runs as.
 
 Synology shared folders decide who can write with their own ACLs (File Station → Properties → **Permission**), not with Linux file ownership. An account that isn't on that list, directly or through a group, gets "permission denied" even on a folder it owns.
 
@@ -90,21 +96,27 @@ The clean fix is a non-admin user plus a group that has its own **Read & Write**
 
 Also check that tab for `Everyone` with Read. It's often inherited from the share, and it lets every NAS account read `.env`. Remove it from the share or the project folder.
 
-#### On Synology: give the vault plain Linux permissions
+#### On Synology: give the vault plain Linux permissions.
 
 On a Synology share, a file whose access comes from ACLs reports its permission bits as `000`. obsidian-remote-mcp copies a note's permission bits onto the new file when it saves an edit, so on an ACL-managed vault every note Claude edits ends up at `000`, with its ACL gone. Nobody can read it afterward, not even Obsidian Sync. (Running as root hides this, because root can read anything.)
 
-So keep `config/` on the share's ACLs, but switch `vault/` to plain Linux permissions owned by the container's user. Over SSH, in the project folder, with the container stopped:
+So keep `config/` on the share's ACLs, but switch `vault/` to plain Linux permissions owned by the container's user. Over SSH, in the project folder, with the container stopped, and with your own `PUID:PGID` in the first command:
 
 ```bash
-sudo chown -R 1029:65536 vault                 # your PUID:PGID
+sudo chown -R 1029:65536 vault
+```
+
+```bash
 sudo find vault -type d -exec chmod 770 {} +
+```
+
+```bash
 sudo find vault -type f -exec chmod 660 {} +
 ```
 
 Edited notes then keep `660`. The vault becomes reachable only by that user and group (and by admins with `sudo`), which is fine: your devices get it through Obsidian Sync. With `VAULT_READ_ONLY=false`, the container refuses to start on a vault folder whose permission bits are `000`, and says how to fix it.
 
-### 2. Cloudflare Tunnel
+### Step 2: Create the tunnel.
 
 In the Cloudflare dashboard, go to **Networking → Tunnels → Create tunnel → Docker**. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
 
@@ -113,12 +125,15 @@ Add a public hostname such as `vault.example.com` with service **HTTP** and URL 
 > [!NOTE]
 > Cloudflare might not let you add a public hostname until the container has connected to the tunnel once. If so, fill in `EXTERNAL_URL` with the hostname you plan to use, start the project, then add the hostname.
 
-### 3. Start it
+### Step 3: Start it.
 
 **Command line:**
 
 ```bash
 docker compose up -d
+```
+
+```bash
 docker compose logs -f obsidian
 ```
 
@@ -126,20 +141,29 @@ docker compose logs -f obsidian
 
 Wait for `running as uid …` and then `starting the sign-in gate`. It will warn that Sync isn't set up yet. That's expected.
 
-### 4. Connect Obsidian Sync (once)
+### Step 4: Connect Obsidian Sync (once).
 
 Open a shell in the container. On the command line, use `docker exec -it obsidian-headless-mcp bash`. In Synology Container Manager, use **Container → obsidian-headless-mcp → Terminal → Create**. Then run:
 
 ```bash
 ob login
+```
+
+```bash
 ob sync-list-remote
+```
+
+```bash
 ob sync-setup --vault "Your Vault Name" --path /vault --device-name NAS
+```
+
+```bash
 ob sync --path /vault
 ```
 
 `ob` runs as the container's user even from a root shell, so the files it creates belong to the right user. The last command downloads the vault. Then restart the container. The logs should show `starting Obsidian Headless sync`. Your login is stored in `config/` and survives restarts and upgrades.
 
-### 5. Connect Claude
+### Step 5: Connect Claude.
 
 claude.ai → **Customize → Connectors → + → Add custom connector**
 
@@ -173,7 +197,7 @@ Set these in `.env`. obsidian-remote-mcp's vault options are in its [server refe
 | `PUID`, `PGID` | owner of `config/` | User and group everything runs as. See [On Synology](#on-synology-pick-the-user-the-container-runs-as). |
 | `CONSENT_TITLE`, `CONSENT_DESCRIPTION` | empty | Text on the sign-in approval page |
 
-### Sign-in password
+### Sign-In Password
 
 This is the password you type on the sign-in page when you connect a client. The page has no lockout after failed attempts, so make it long and random.
 
@@ -194,30 +218,26 @@ pw=$(openssl rand -hex 32); echo "Password: $pw"; printf '%s' "$pw" | htpasswd -
 
 Set `PASSWORD_HASH` or `PASSWORD`, never both. With both set, either password signs in.
 
-### Applying changes
+### Applying Changes
 
 After changing `.env`, recreate the container with `docker compose up -d`. In Container Manager, use **Project → Action → Build**. Then start a new chat, because Claude fixes its tool list when a chat starts.
 
-## Upgrading from v0.1.x
+## Security
 
-v0.2.0 replaces obsidian-remote-mcp's own sign-in with mcp-auth-proxy and stops running as root. Your vault, Sync login and settings carry over.
+- **Start read-only.** With write access, a prompt injection in something an AI reads could edit or delete notes. Leave `VAULT_READ_ONLY=true` until you trust your setup.
+- **Hide folders** by adding a `.mcpignore` file to the vault root, for example `Private/` or `**/Journal`.
+- **The sign-in page has no lockout.** Use a long random [sign-in password](#sign-in-password). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
+- **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
+- **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it.
+- **On Synology, the vault must use plain Linux permissions** before you allow edits. See [above](#on-synology-give-the-vault-plain-linux-permissions).
+- **Your Obsidian login lives in `config/`.** Anyone who can read that folder can use your Sync account. Keep `config/` and `.env` readable only by the container's user and admins.
+- **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so note contents pass through Cloudflare's network in the clear on the way to the container.
+- **Remaining download.** better-sqlite3 fetches its prebuilt native module from its GitHub releases on first start, without a pinned checksum. Everything else is checked against a pinned hash or commit.
+- **Upstream trust.** You're trusting obsidian-remote-mcp (one maintainer, no releases), Obsidian Headless (beta) and mcp-auth-proxy with your vault. Each build pins them, so nothing changes until a pull request here changes a pin. If your server updates on a schedule, whatever is merged to `main` reaches it, so review Dependabot's pull requests before merging them.
 
-1. **Update `.env`:**
-   - Rename `MCP_BASE_URL` to `EXTERNAL_URL`.
-   - Replace `APPROVAL_PASSWORD` with `PASSWORD_HASH` (see [Sign-in password](#sign-in-password)).
-   - Remove `MCP_CLIENT_ID`, `VAULT_DISPLAY_NAME`, `MCP_STATIC_BEARER_TOKEN`, `OB_VERSION` and `MCP_REF`.
-   - On Synology, add `PUID` and `PGID`, and switch the vault to [plain Linux permissions](#on-synology-give-the-vault-plain-linux-permissions). The same commands also fix notes that earlier edits left unreadable.
+## Upkeep
 
-   v0.2.0 still reads `MCP_BASE_URL` and `APPROVAL_PASSWORD` if you leave them, and logs a warning.
-2. **Update `docker-compose.yml`** from this repo, for the new image version and the hardening settings.
-3. **Rebuild the project.** On first start the container hands `config/` and `vault/` over to the new user (logged as `giving /config to uid …`) and installs the pinned tools again.
-4. **In Claude, remove the connector and add it again** with just the URL, no client ID. The old connection was signed in to a sign-in server that no longer answers.
-
-The Cloudflare tunnel and its `obsidian:3456` target don't change. The old `config/mcp/tokens.json` is no longer used, and you can delete it.
-
-**Edits are now controlled by one switch, `VAULT_READ_ONLY`.** The old approval page's **Edit notes** checkbox is gone.
-
-## Updating your server
+### Updating Your Server
 
 Every change merged to `main` is tested, then published as `ghcr.io/lukehollenback/obsidian-headless-mcp:latest`, which `docker-compose.yml` uses. To update, run this in the project folder, then start a new Claude chat:
 
@@ -241,7 +261,7 @@ Versions before this used release lines such as `:0.1` and `:0.2`. Those tags no
 
 A new release with newer versions of Obsidian Headless, obsidian-remote-mcp or Node installs the tools again on its first start, which needs internet access. Your vault, Sync login and sign-ins are kept.
 
-## Upgrading What's in the Image
+### Upgrading What's in the Image
 
 This is for changing what the image contains. Your server doesn't need it: it picks up each new build as described in [Updating your server](#updating-your-server).
 
@@ -250,8 +270,13 @@ The bundled tools and base images are pinned to exact versions, so a new one onl
 **1. Find upgrades.** Each week, Dependabot opens pull requests for the base images, the workflow's actions and Obsidian Headless. It doesn't watch obsidian-remote-mcp or mcp-auth-proxy, so run the script for those, from a clone of this repo on a machine with Docker and npm. It covers everything in the table:
 
 ```bash
-scripts/upgrade.sh           # report what's out of date
-scripts/upgrade.sh --apply   # write the new versions into the files
+scripts/upgrade.sh
+```
+
+That only reports what's out of date. To write the new versions into the files:
+
+```bash
+scripts/upgrade.sh --apply
 ```
 
 | What | Where it's pinned | How the script finds the newest |
@@ -270,20 +295,34 @@ The script warns, and changes nothing, if a tag now points to a different commit
 
 **4. Merge.** That publishes `:latest` for amd64 and arm64 if the tests pass, and servers on a schedule install it by themselves. If the change needs a new setting or an edit to `docker-compose.yml`, update your server's files before you merge. See [Updating your server](#updating-your-server).
 
-## Security notes
+### Building It Yourself
 
-- **Start read-only.** With write access, a prompt injection in something an AI reads could edit or delete notes. Leave `VAULT_READ_ONLY=true` until you trust your setup.
-- **Hide folders** by adding a `.mcpignore` file to the vault root, for example `Private/` or `**/Journal`.
-- **The sign-in page has no lockout.** Use a long random [sign-in password](#sign-in-password). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
-- **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
-- **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it.
-- **On Synology, the vault must use plain Linux permissions** before you allow edits. See [above](#on-synology-give-the-vault-plain-linux-permissions).
-- **Your Obsidian login lives in `config/`.** Anyone who can read that folder can use your Sync account. Keep `config/` and `.env` readable only by the container's user and admins.
-- **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so note contents pass through Cloudflare's network in the clear on the way to the container.
-- **Remaining download.** better-sqlite3 fetches its prebuilt native module from its GitHub releases on first start, without a pinned checksum. Everything else is checked against a pinned hash or commit.
-- **Upstream trust.** You're trusting obsidian-remote-mcp (one maintainer, no releases), Obsidian Headless (beta) and mcp-auth-proxy with your vault. Each build pins them, so nothing changes until a pull request here changes a pin. If your server updates on a schedule, whatever is merged to `main` reaches it, so review Dependabot's pull requests before merging them.
+```bash
+docker build -t obsidian-headless-mcp:dev .
+```
 
-## Good to know
+Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:latest` and `:sha-<commit>` for amd64 and arm64.
+
+### Upgrading From v0.1.x
+
+v0.2.0 replaces obsidian-remote-mcp's own sign-in with mcp-auth-proxy and stops running as root. Your vault, Sync login and settings carry over.
+
+1. **Update `.env`:**
+   - Rename `MCP_BASE_URL` to `EXTERNAL_URL`.
+   - Replace `APPROVAL_PASSWORD` with `PASSWORD_HASH` (see [Sign-in password](#sign-in-password)).
+   - Remove `MCP_CLIENT_ID`, `VAULT_DISPLAY_NAME`, `MCP_STATIC_BEARER_TOKEN`, `OB_VERSION` and `MCP_REF`.
+   - On Synology, add `PUID` and `PGID`, and switch the vault to [plain Linux permissions](#on-synology-give-the-vault-plain-linux-permissions). The same commands also fix notes that earlier edits left unreadable.
+
+   v0.2.0 still reads `MCP_BASE_URL` and `APPROVAL_PASSWORD` if you leave them, and logs a warning.
+2. **Update `docker-compose.yml`** from this repo, for the new image version and the hardening settings.
+3. **Rebuild the project.** On first start the container hands `config/` and `vault/` over to the new user (logged as `giving /config to uid …`) and installs the pinned tools again.
+4. **In Claude, remove the connector and add it again** with just the URL, no client ID. The old connection was signed in to a sign-in server that no longer answers.
+
+The Cloudflare tunnel and its `obsidian:3456` target don't change. The old `config/mcp/tokens.json` is no longer used, and you can delete it.
+
+**Edits are now controlled by one switch, `VAULT_READ_ONLY`.** The old approval page's **Edit notes** checkbox is gone.
+
+## Good to Know
 
 - **Use one sync method per device.** Don't also run the Obsidian desktop app's Sync on the same machine.
 - **Obsidian Headless is in open beta.** If its login stops persisting after an upgrade, check its [docs](https://obsidian.md/help/headless) for changes.
@@ -293,34 +332,11 @@ The script warns, and changes nothing, if a tag now points to a different commit
 
 ## Troubleshooting
 
-**`can't write to /config` or `/vault`.** The user the container runs as can't write there. On Synology, see [pick the user the container runs as](#on-synology-pick-the-user-the-container-runs-as).
-
-**Notes that can't be read (`EACCES: permission denied`), while others can.** On Synology, these are notes edited while the vault was on ACLs. See [give the vault plain Linux permissions](#on-synology-give-the-vault-plain-linux-permissions); the same commands fix them.
-
-**`The "abc…" variable is not set` warnings from Compose.** Something in `.env` contains a `$` and isn't in single quotes, usually `PASSWORD_HASH`. Quote it as shown in [Sign-in password](#sign-in-password).
-
-**Every password fails at sign-in.** Usually the same unquoted-hash problem. Also check that `PASSWORD` and `PASSWORD_HASH` aren't both set to different things.
-
-**A Synology Container Manager project won't stop** (a blank terminal that never finishes). Refresh the page, or restart Container Manager in Package Center. Or, over SSH in the project folder, run `sudo docker compose down` and remove any leftover network shown by `sudo docker network ls`.
-
-**The connector stops working after a while.** If it went unused for 30 days, its refresh token expired: reconnect it in Claude's connector settings. Otherwise check the container logs and that the tunnel is connected in Cloudflare.
-
-## Development
-
-```bash
-docker build -t obsidian-headless-mcp:dev .
-```
-
-Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:latest` and `:sha-<commit>` for amd64 and arm64.
-
-## Credits
-
-- [obsidian-remote-mcp](https://github.com/nweii/obsidian-remote-mcp) by nweii. It does the actual MCP work.
-- [Obsidian Headless](https://obsidian.md/help/headless) by Obsidian.
-- [mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy) by SigBit Lab. It handles sign-in.
-
-This project is not affiliated with Obsidian.
-
-## License
-
-MIT for the files in this repository. See [LICENSE](LICENSE). mcp-auth-proxy is MIT-licensed by its authors; its license ships in the image under `/usr/share/licenses`. The tools the container installs on first start remain under their owners' terms.
+| What you see | What to do |
+|---|---|
+| `can't write to /config` or `/vault` | The user the container runs as can't write there. On Synology, see [pick the user the container runs as](#on-synology-pick-the-user-the-container-runs-as). |
+| Notes that can't be read (`EACCES: permission denied`), while others can | On Synology, these are notes edited while the vault was on ACLs. See [give the vault plain Linux permissions](#on-synology-give-the-vault-plain-linux-permissions); the same commands fix them. |
+| `The "abc…" variable is not set` warnings from Compose | Something in `.env` contains a `$` and isn't in single quotes, usually `PASSWORD_HASH`. Quote it as shown in [Sign-in password](#sign-in-password). |
+| Every password fails at sign-in | Usually the same unquoted-hash problem. Also check that `PASSWORD` and `PASSWORD_HASH` aren't both set to different things. |
+| A Synology Container Manager project won't stop (a blank terminal that never finishes) | Refresh the page, or restart Container Manager in Package Center. Or, over SSH in the project folder, run `sudo docker compose down` and remove any leftover network shown by `sudo docker network ls`. |
+| The connector stops working after a while | If it went unused for 30 days, its refresh token expired: reconnect it in Claude's connector settings. Otherwise check the container logs and that the tunnel is connected in Cloudflare. |
