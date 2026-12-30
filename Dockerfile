@@ -16,8 +16,8 @@
 # Supply chain: base images are pinned by digest, and each source is pinned to an exact
 # version or commit. To upgrade, run scripts/upgrade.sh (see the README).
 
-ARG PROXY_VERSION=v2.11.1
-ARG PROXY_COMMIT=6d6eea83493f251f946d3d6ef86c63a676d90244
+ARG PROXY_VERSION=v2.11.5
+ARG PROXY_COMMIT=54220d9811390a37f65104d2372a228cdb7b3fe2
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS proxy
 
@@ -67,7 +67,7 @@ COPY --chmod=755 entrypoint.sh run.sh ob /usr/local/bin/
 
 # What gets installed on first start (bump with scripts/upgrade.sh)
 ENV MCP_REPO=https://github.com/nweii/obsidian-remote-mcp.git \
-    MCP_REF=08a45c514763f42e12934549a312598c81288c89
+    MCP_REF=e597b82e80f4558f9827ce31a6d73ff949c65e08
 
 # Runtime defaults. Everything here can be overridden in .env.
 ENV HOME=/config/headless \
